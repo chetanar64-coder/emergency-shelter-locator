@@ -138,11 +138,12 @@ tabReservationsBtn.addEventListener("click", () => {
 
 async function fetchStats() {
   try {
-    const res = await fetch(`${API_BASE}/admin/stats`, {
-      headers: { "Authorization": `Bearer ${adminToken}` }
-    });
-    if (!res.ok) throw new Error("Stats request failed");
-    const stats = await res.json();
+    const result = window.OfflineSync
+      ? await window.OfflineSync.fetchJson(`${API_BASE}/admin/stats`, {
+          headers: { "Authorization": `Bearer ${adminToken}` }
+        })
+      : { data: await (await fetch(`${API_BASE}/admin/stats`, { headers: { "Authorization": `Bearer ${adminToken}` } })).json() };
+    const stats = result.data;
 
     statTotalShelters.textContent = stats.total_shelters;
     statActiveShelters.textContent = stats.active_shelters;
@@ -158,17 +159,18 @@ async function fetchStats() {
 
 async function fetchShelters() {
   try {
-    const res = await fetch(`${API_BASE}/admin/shelters`, {
-      headers: { "Authorization": `Bearer ${adminToken}` }
-    });
-    if (!res.ok) throw new Error("Failed to load shelters");
-    allShelters = await res.json();
+    const result = window.OfflineSync
+      ? await window.OfflineSync.fetchJson(`${API_BASE}/admin/shelters`, {
+          headers: { "Authorization": `Bearer ${adminToken}` }
+        })
+      : { data: await (await fetch(`${API_BASE}/admin/shelters`, { headers: { "Authorization": `Bearer ${adminToken}` } })).json() };
+    allShelters = result.data;
     renderSheltersTable();
   } catch (err) {
     sheltersTableBody.innerHTML = `
       <tr>
         <td colspan="7" style="text-align: center; padding: 24px; color: #dc2626;">
-          Error connecting to backend API. Please make sure FastAPI backend is running on port 8000.
+          Error connecting to backend API. Please make sure FastAPI backend is running on port 8001.
         </td>
       </tr>
     `;
@@ -178,9 +180,10 @@ async function fetchShelters() {
 
 async function fetchReservations() {
   try {
-    const res = await fetch(`${API_BASE}/reservations`);
-    if (!res.ok) throw new Error("Failed to load reservations");
-    allReservations = await res.json();
+    const result = window.OfflineSync
+      ? await window.OfflineSync.fetchJson(`${API_BASE}/reservations`)
+      : { data: await (await fetch(`${API_BASE}/reservations`)).json() };
+    allReservations = result.data;
     renderReservationsTable();
   } catch (err) {
     reservationsTableBody.innerHTML = `
@@ -490,17 +493,29 @@ shelterForm.addEventListener("submit", async (e) => {
   const method = isEdit ? "PUT" : "POST";
 
   try {
-    const res = await fetch(url, {
+    const reqOpts = {
       method,
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${adminToken}`
       },
       body: JSON.stringify(payload)
-    });
+    };
+    const result = window.OfflineSync
+      ? await window.OfflineSync.mutateJson(url, reqOpts, isEdit ? `Update shelter #${id}` : "Create shelter")
+      : await (async () => {
+          const res = await fetch(url, reqOpts);
+          return { queued: false, ok: res.ok, data: await res.json() };
+        })();
 
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Operation failed");
+    if (result.queued) {
+      closeShelterModal();
+      showToast(`Offline Mode: Changes queued (#${result.queueSize} pending) and will sync automatically when online.`);
+      return;
+    }
+
+    const data = result.data || {};
+    if (!result.ok) throw new Error(data.detail || "Operation failed");
 
     closeShelterModal();
     showToast(isEdit ? "Shelter information updated successfully." : "New emergency shelter added successfully.");
@@ -543,17 +558,29 @@ availForm.addEventListener("submit", async (e) => {
   const water_liters = parseInt(document.getElementById("avail-input-water").value, 10);
 
   try {
-    const res = await fetch(`${API_BASE}/admin/shelters/${id}/availability`, {
+    const reqOpts = {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${adminToken}`
       },
       body: JSON.stringify({ available_beds, food_pkts, water_liters })
-    });
+    };
+    const result = window.OfflineSync
+      ? await window.OfflineSync.mutateJson(`${API_BASE}/admin/shelters/${id}/availability`, reqOpts, `Update availability #${id}`)
+      : await (async () => {
+          const res = await fetch(`${API_BASE}/admin/shelters/${id}/availability`, reqOpts);
+          return { queued: false, ok: res.ok, data: await res.json() };
+        })();
 
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Update failed");
+    if (result.queued) {
+      closeAvailModal();
+      showToast(`Offline Mode: Availability update queued (#${result.queueSize} pending).`);
+      return;
+    }
+
+    const data = result.data || {};
+    if (!result.ok) throw new Error(data.detail || "Update failed");
 
     closeAvailModal();
     showToast("Live capacity and relief supplies updated!");
@@ -567,17 +594,28 @@ availForm.addEventListener("submit", async (e) => {
 
 window.toggleShelterStatus = async function(id, newStatus) {
   try {
-    const res = await fetch(`${API_BASE}/admin/shelters/${id}/status`, {
+    const reqOpts = {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${adminToken}`
       },
       body: JSON.stringify({ is_active: newStatus })
-    });
+    };
+    const result = window.OfflineSync
+      ? await window.OfflineSync.mutateJson(`${API_BASE}/admin/shelters/${id}/status`, reqOpts, `Toggle status #${id}`)
+      : await (async () => {
+          const res = await fetch(`${API_BASE}/admin/shelters/${id}/status`, reqOpts);
+          return { queued: false, ok: res.ok, data: await res.json() };
+        })();
 
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Status toggle failed");
+    if (result.queued) {
+      showToast(`Offline Mode: Status change queued (#${result.queueSize} pending).`);
+      return;
+    }
+
+    const data = result.data || {};
+    if (!result.ok) throw new Error(data.detail || "Status toggle failed");
 
     showToast(`Shelter ${newStatus ? 'activated' : 'deactivated'} successfully.`);
     await refreshAll();
@@ -585,6 +623,14 @@ window.toggleShelterStatus = async function(id, newStatus) {
     alert("Error updating shelter status: " + err.message);
   }
 };
+
+window.addEventListener("offline-sync-complete", (event) => {
+  const synced = event.detail?.syncedCount || 0;
+  if (synced > 0) {
+    showToast(`Synced ${synced} offline update(s) to server.`);
+    refreshAll();
+  }
+});
 
 // ----------------- Delete Shelter -----------------
 
@@ -631,7 +677,7 @@ refreshDataBtn.addEventListener("click", refreshAll);
 async function refreshAll() {
   refreshDataBtn.disabled = true;
   refreshDataBtn.textContent = "⏳ Refreshing...";
-  await Promise.all([fetchStats(), fetchShelters()]);
+  await Promise.all([fetchStats(), fetchShelters(), fetchReservations()]);
   refreshDataBtn.disabled = false;
   refreshDataBtn.textContent = "🔄 Refresh";
 }
@@ -641,6 +687,258 @@ async function refreshAll() {
 document.addEventListener("DOMContentLoaded", async () => {
   const isAuthed = await verifyAuth();
   if (isAuthed) {
+    if (window.OfflineSync && navigator.onLine) {
+      await window.OfflineSync.replaySyncQueue();
+    }
     await refreshAll();
+    initPostDisasterChatbot();
   }
 });
+
+// ----------------- Post-Disaster AI Advisor (Online-Only) -----------------
+
+function initPostDisasterChatbot() {
+  const toggleBtn = document.getElementById("toggle-ai-advisor-btn");
+  const closeBtn = document.getElementById("close-ai-advisor-btn");
+  const panel = document.getElementById("ai-advisor-panel");
+  const chevron = document.getElementById("ai-toggle-chevron");
+  const offlineNotice = document.getElementById("ai-offline-notice");
+  const onlinePill = document.getElementById("ai-online-pill");
+  const chatMessages = document.getElementById("ai-chat-messages");
+  const chatForm = document.getElementById("ai-chat-form");
+  const chatInput = document.getElementById("ai-chat-input");
+  const sendBtn = document.getElementById("ai-send-btn");
+  const imageBtn = document.getElementById("ai-image-btn");
+  const imageInput = document.getElementById("ai-image-input");
+  const previewWrap = document.getElementById("ai-image-preview-wrap");
+  const previewImg = document.getElementById("ai-image-preview-img");
+  const previewName = document.getElementById("ai-image-preview-name");
+  const clearImgBtn = document.getElementById("ai-image-clear-btn");
+  const starterChips = document.querySelectorAll(".ai-chip");
+
+  if (!panel || !chatForm) return;
+
+  let chatHistory = [];
+  let selectedFile = null;
+  let selectedPreviewUrl = null;
+
+  function setCollapsed(collapsed) {
+    panel.classList.toggle("collapsed", collapsed);
+    panel.setAttribute("aria-hidden", String(collapsed));
+    if (chevron) chevron.textContent = collapsed ? "▾" : "▴";
+  }
+
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", () => {
+      setCollapsed(!panel.classList.contains("collapsed"));
+    });
+  }
+  if (closeBtn) {
+    closeBtn.addEventListener("click", () => setCollapsed(true));
+  }
+
+  function updateAiOnlineState() {
+    const isOnline = navigator.onLine;
+    if (offlineNotice) offlineNotice.style.display = isOnline ? "none" : "flex";
+    if (onlinePill) {
+      onlinePill.textContent = isOnline ? "Online Only" : "Offline (Disabled)";
+      onlinePill.className = `ai-online-pill ${isOnline ? "online" : "offline"}`;
+    }
+    chatInput.disabled = !isOnline;
+    sendBtn.disabled = !isOnline;
+    imageBtn.disabled = !isOnline;
+    imageInput.disabled = !isOnline;
+    starterChips.forEach((chip) => {
+      chip.disabled = !isOnline;
+    });
+  }
+
+  updateAiOnlineState();
+  window.addEventListener("online", updateAiOnlineState);
+  window.addEventListener("offline", updateAiOnlineState);
+
+  function clearSelectedImage() {
+    selectedFile = null;
+    if (selectedPreviewUrl) {
+      URL.revokeObjectURL(selectedPreviewUrl);
+      selectedPreviewUrl = null;
+    }
+    imageInput.value = "";
+    previewImg.src = "";
+    previewWrap.style.display = "none";
+  }
+
+  imageBtn.addEventListener("click", () => {
+    if (!navigator.onLine) return;
+    imageInput.click();
+  });
+
+  imageInput.addEventListener("change", () => {
+    const file = imageInput.files && imageInput.files[0];
+    if (!file) return;
+    selectedFile = file;
+    if (selectedPreviewUrl) URL.revokeObjectURL(selectedPreviewUrl);
+    selectedPreviewUrl = URL.createObjectURL(file);
+    previewImg.src = selectedPreviewUrl;
+    previewName.textContent = file.name;
+    previewWrap.style.display = "flex";
+  });
+
+  clearImgBtn.addEventListener("click", clearSelectedImage);
+
+  function formatAiMarkdown(text) {
+    const escaped = String(text)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+
+    const lines = escaped.split(/\r?\n/);
+    let html = "";
+    let inList = false;
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      const bulletMatch = line.match(/^[-*]\s+(.*)$/);
+      if (bulletMatch) {
+        if (!inList) {
+          html += "<ul>";
+          inList = true;
+        }
+        const itemHtml = bulletMatch[1].replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+        html += `<li>${itemHtml}</li>`;
+      } else {
+        if (inList) {
+          html += "</ul>";
+          inList = false;
+        }
+        if (line) {
+          const formatted = line.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+          html += `<p style="margin-bottom: 6px;">${formatted}</p>`;
+        }
+      }
+    }
+    if (inList) html += "</ul>";
+    return html || `<p>${escaped}</p>`;
+  }
+
+  function appendMessage(role, text, options = {}) {
+    const wrap = document.createElement("div");
+    wrap.className = `ai-msg ${role === "user" ? "ai-msg-user" : "ai-msg-assistant"}`;
+
+    const body = document.createElement("div");
+    body.className = "ai-msg-body";
+
+    if (options.imageUrl) {
+      const img = document.createElement("img");
+      img.src = options.imageUrl;
+      img.alt = "Attached disaster photo";
+      img.className = "ai-msg-img";
+      body.appendChild(img);
+    }
+
+    const contentDiv = document.createElement("div");
+    if (role === "user") {
+      contentDiv.textContent = text;
+    } else {
+      contentDiv.innerHTML = formatAiMarkdown(text);
+    }
+    body.appendChild(contentDiv);
+    wrap.appendChild(body);
+
+    if (role === "assistant" && options.provider) {
+      const tag = document.createElement("span");
+      tag.className = "ai-provider-tag";
+      const modelLabel = options.model ? ` (${options.model})` : "";
+      tag.textContent = options.provider === "openrouter"
+        ? `Answered via OpenRouter Free${modelLabel}`
+        : `Answered via Google Gemini Fallback${modelLabel}`;
+      wrap.appendChild(tag);
+    }
+
+    chatMessages.appendChild(wrap);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    return wrap;
+  }
+
+  async function sendChatMessage(messageText) {
+    if (!navigator.onLine) {
+      updateAiOnlineState();
+      return;
+    }
+
+    const trimmed = messageText.trim();
+    if (!trimmed) return;
+
+    const fileToSend = selectedFile;
+    const msgPreviewUrl = fileToSend ? URL.createObjectURL(fileToSend) : null;
+
+    appendMessage("user", trimmed, { imageUrl: msgPreviewUrl });
+    chatInput.value = "";
+    clearSelectedImage();
+
+    const loadingEl = appendMessage("assistant", "Analyzing live MySQL shelter inventory and generating response...");
+
+    chatInput.disabled = true;
+    sendBtn.disabled = true;
+    imageBtn.disabled = true;
+
+    try {
+      const formData = new FormData();
+      formData.append("message", trimmed);
+      formData.append("history", JSON.stringify(chatHistory.slice(-6)));
+      if (fileToSend) {
+        formData.append("image", fileToSend);
+      }
+
+      const res = await fetch(`${API_BASE}/api/admin/disaster-chat`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${adminToken}`
+        },
+        body: formData
+      });
+
+      const data = await res.json();
+      loadingEl.remove();
+
+      if (!res.ok) {
+        appendMessage("assistant", `⚠️ ${data.detail || "Failed to reach AI Advisor."}`);
+        return;
+      }
+
+      const reply = data.reply || "No response received.";
+      appendMessage("assistant", reply, { provider: data.provider, model: data.model });
+
+      chatHistory.push({ role: "user", text: trimmed });
+      chatHistory.push({ role: "assistant", text: reply });
+      if (chatHistory.length > 6) {
+        chatHistory = chatHistory.slice(-6);
+      }
+    } catch (err) {
+      loadingEl.remove();
+      appendMessage("assistant", `⚠️ Network error: ${err.message}`);
+    } finally {
+      updateAiOnlineState();
+      if (navigator.onLine) chatInput.focus();
+    }
+  }
+
+  chatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    sendChatMessage(chatInput.value);
+  });
+
+  starterChips.forEach((chip) => {
+    chip.addEventListener("click", () => {
+      if (!navigator.onLine) return;
+      const prompt = chip.getAttribute("data-prompt") || chip.textContent;
+      if (prompt.toLowerCase().includes("photo") && !selectedFile) {
+        chatInput.value = "Assess the attached disaster photo for hazard type, severity, immediate actions, and Bengaluru shelter allocation.";
+        chatInput.focus();
+        showToast("Attach a disaster photo with 📷 Photo, then click Send (or send text now).");
+        return;
+      }
+      sendChatMessage(prompt);
+    });
+  });
+}

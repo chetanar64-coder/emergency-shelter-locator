@@ -1,0 +1,25 @@
+{
+  "name": "Emergency Shelter & Resource Locator — Bengaluru",
+  "short_name": "Shelter Locator",
+  "description": "Offline-capable emergency shelter locator, bed reservation, and resource management portal for Bengaluru.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0b457f",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

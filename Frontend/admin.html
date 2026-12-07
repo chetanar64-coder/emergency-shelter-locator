@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b457f" />
+  <link rel="manifest" href="manifest.json" />
   <title>Admin Dashboard &mdash; Emergency Shelter Management</title>
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="admin.css" />
@@ -16,6 +18,7 @@
       <div class="admin-title">Emergency Shelter Command Center &mdash; Admin Dashboard</div>
     </div>
     <div class="admin-nav-actions">
+      <div id="network-status-badge" class="network-status-badge online">Online</div>
       <div id="admin-user-badge" class="admin-user-pill">
         <span>👤</span>
         <span id="admin-name-display">Administrator</span>
@@ -81,14 +84,85 @@
     </section>
 
     <!-- Navigation Tabs -->
-    <div style="display: flex; gap: 10px; margin-top: 4px;">
+    <div style="display: flex; gap: 10px; margin-top: 4px; flex-wrap: wrap; align-items: center;">
       <button id="tab-shelters-btn" class="btn-primary" style="padding: 9px 18px; font-size: 13.5px;">
         🏢 Shelters Management
       </button>
       <button id="tab-reservations-btn" class="btn-secondary" style="padding: 9px 18px; font-size: 13.5px;">
         📋 Citizen Reservations &amp; OTPs
       </button>
+      <button id="toggle-ai-advisor-btn" class="btn-ai-toggle" style="margin-left: auto;">
+        🤖 Post-Disaster AI Advisor <span class="ai-toggle-chevron" id="ai-toggle-chevron">▾</span>
+      </button>
     </div>
+
+    <!-- Collapsible Post-Disaster AI Advisor Panel (Online-Only) -->
+    <section id="ai-advisor-panel" class="ai-advisor-panel collapsed" aria-hidden="true">
+      <div class="ai-panel-header">
+        <div class="ai-panel-title-wrap">
+          <span style="font-size: 20px;">🤖</span>
+          <div>
+            <h3>Post-Disaster AI Advisor</h3>
+            <p>Live MySQL-aware incident assessment, hazard photo analysis &amp; evacuation advice</p>
+          </div>
+        </div>
+        <div class="ai-panel-header-right">
+          <span id="ai-online-pill" class="ai-online-pill online">Online Only</span>
+          <button type="button" id="close-ai-advisor-btn" class="ai-collapse-btn" title="Collapse AI Advisor">&times;</button>
+        </div>
+      </div>
+
+      <!-- Strict Online-Only Guardrail Notice -->
+      <div id="ai-offline-notice" class="ai-offline-notice" style="display: none;">
+        <span>⚠️</span>
+        <span>Post-Disaster AI Chatbot requires an active internet connection. Offline bed booking and resource sync remain unaffected.</span>
+      </div>
+
+      <!-- Quick-Action Starter Chips -->
+      <div class="ai-starter-chips">
+        <button type="button" class="ai-chip" data-prompt="Assess Disaster Photo & Severity">📸 Assess Disaster Photo &amp; Severity</button>
+        <button type="button" class="ai-chip" data-prompt="Recommend Shelters for Evacuees based on live bed and supply availability">🏥 Recommend Shelters for Evacuees</button>
+        <button type="button" class="ai-chip" data-prompt="Draft Public Emergency Alert for Bengaluru citizens with open shelter locations">📢 Draft Public Emergency Alert</button>
+      </div>
+
+      <!-- Scrollable Chat History -->
+      <div id="ai-chat-messages" class="ai-chat-messages">
+        <div class="ai-msg ai-msg-assistant">
+          <div class="ai-msg-body">
+            <p>Hello Coordinator. I am connected to your live MySQL shelter inventory. Upload a disaster photo or ask a question to receive structured hazard assessment and shelter allocation advice.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Image Upload Thumbnail Preview -->
+      <div id="ai-image-preview-wrap" class="ai-image-preview-wrap" style="display: none;">
+        <img id="ai-image-preview-img" src="" alt="Uploaded disaster preview" />
+        <div class="ai-image-preview-meta">
+          <span id="ai-image-preview-name">photo.jpg</span>
+          <span style="font-size: 11px; color: #64748b;">Ready for multimodal analysis</span>
+        </div>
+        <button type="button" id="ai-image-clear-btn" class="ai-image-clear-btn" title="Remove image">&times;</button>
+      </div>
+
+      <!-- Chat Input Bar -->
+      <form id="ai-chat-form" class="ai-chat-form">
+        <input type="file" id="ai-image-input" accept="image/jpeg,image/png,image/webp" style="display: none;" />
+        <button type="button" id="ai-image-btn" class="ai-upload-btn" title="Attach disaster photo (JPG, PNG, WEBP)">
+          📷 Photo
+        </button>
+        <input
+          type="text"
+          id="ai-chat-input"
+          class="ai-chat-input"
+          placeholder="Ask about hazard severity, evacuation routing, or shelter capacity..."
+          autocomplete="off"
+          required
+        />
+        <button type="submit" id="ai-send-btn" class="btn-primary ai-send-btn">
+          Send
+        </button>
+      </form>
+    </section>
 
     <!-- View 1: Shelter Management Section -->
     <section id="view-shelters" class="management-section">
@@ -343,6 +417,7 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container"></div>
 
+  <script src="offline-sync.js"></script>
   <script src="admin.js"></script>
 </body>
 </html>

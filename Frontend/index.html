@@ -4,11 +4,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b457f" />
+  <link rel="manifest" href="manifest.json" />
   <title>Emergency Shelter & Resource Locator &mdash; Bengaluru</title>
 
-  <!-- Leaflet CSS -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  <!-- Local Leaflet CSS (Offline-ready, zero CDN dependency) -->
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
 
   <!-- Custom CSS -->
   <link rel="stylesheet" href="style.css" />
@@ -23,6 +24,7 @@
       <div class="header-title">Emergency Shelter &amp; Resource Locator &mdash; Bengaluru</div>
     </div>
     <div class="header-right-actions">
+      <div id="network-status-badge" class="network-status-badge online">Online</div>
       <div id="api-badge" class="api-badge">Connecting API...</div>
       <button id="btn-open-lookup" class="header-otp-btn" title="View your reservation or verify OTP">
         📋 My Booking / OTP
@@ -288,9 +290,11 @@
     </div>
   </div>
 
-  <!-- Leaflet JS -->
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <!-- Local Leaflet JS (Offline-ready) -->
+  <script src="vendor/leaflet/leaflet.js"></script>
+
+  <!-- Offline Data Cache & Sync Queue -->
+  <script src="offline-sync.js"></script>
 
   <!-- App Logic -->
   <script src="script.js"></script>

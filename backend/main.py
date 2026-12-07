@@ -1,3 +1,5 @@
+import base64
+import json
 import math
 import os
 import random
@@ -5,9 +7,10 @@ from datetime import datetime, timedelta
 from typing import List, Optional
 
 import bcrypt
+import httpx
 from database import get_db_connection
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from jose import JWTError, jwt
@@ -1160,6 +1163,227 @@ def update_shelter_resources(shelter_id: int, resources: ShelterResourceUpdate):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+# ----------------- Post-Disaster Admin AI Chatbot (Online-Only) -----------------
+
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
+
+
+def fetch_live_shelter_context() -> str:
+    """Query MySQL for a concise live summary of active shelters and resource inventory."""
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT id, name, address, available_beds, total_beds, food_pkts, water_liters, medical_status
+            FROM shelters
+            WHERE is_active = TRUE
+            ORDER BY available_beds DESC
+            """
+        )
+        rows = cursor.fetchall()
+        cursor.close()
+        conn.close()
+
+        if not rows:
+            return "No active shelters currently registered in MySQL."
+
+        total_avail = sum(int(r.get("available_beds") or 0) for r in rows)
+        total_cap = sum(int(r.get("total_beds") or 0) for r in rows)
+        total_food = sum(int(r.get("food_pkts") or 0) for r in rows)
+        total_water = sum(int(r.get("water_liters") or 0) for r in rows)
+
+        lines = [
+            f"CITYWIDE TOTALS: {len(rows)} active shelters | {total_avail}/{total_cap} beds available | {total_food} food pkts | {total_water}L water."
+        ]
+        for r in rows:
+            status_tag = "FULL" if int(r.get("available_beds") or 0) == 0 else "OPEN"
+            lines.append(
+                f"- #{r['id']} {r['name']} [{status_tag}]: {r['available_beds']}/{r['total_beds']} beds, "
+                f"{r['food_pkts']} food pkts, {r['water_liters']}L water, Medical: {r.get('medical_status', 'Available')} ({r.get('address', '')})"
+            )
+        return "\n".join(lines)
+    except Exception as exc:
+        return f"Unable to load live shelter summary from MySQL: {exc}"
+
+
+@app.post("/api/admin/disaster-chat")
+async def admin_disaster_chat(
+    message: str = Form(...),
+    history: Optional[str] = Form(None),
+    image: Optional[UploadFile] = File(None),
+    current_admin: dict = Depends(get_current_admin),
+):
+    """
+    Online-only multimodal Post-Disaster Admin AI Advisor.
+    Uses Google Gemini 2.5 Flash as primary provider and OpenRouter free tier as fallback.
+    """
+    user_msg = message.strip()
+    if not user_msg:
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
+
+    image_bytes: Optional[bytes] = None
+    image_mime: Optional[str] = None
+    if image is not None and image.filename:
+        content_type = (image.content_type or "").lower()
+        if content_type not in ALLOWED_IMAGE_TYPES:
+            raise HTTPException(
+                status_code=400,
+                detail="Unsupported image format. Please upload a JPG, PNG, or WEBP image."
+            )
+        image_mime = "image/jpeg" if content_type == "image/jpg" else content_type
+        image_bytes = await image.read()
+        if len(image_bytes) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Image size exceeds 10 MB limit.")
+
+    # Parse last 6 chat turns if provided
+    parsed_history: list[dict] = []
+    if history:
+        try:
+            raw_hist = json.loads(history)
+            if isinstance(raw_hist, list):
+                for item in raw_hist[-6:]:
+                    if isinstance(item, dict) and item.get("role") in ("user", "assistant", "model") and item.get("text"):
+                        parsed_history.append({
+                            "role": "user" if item["role"] == "user" else "assistant",
+                            "text": str(item["text"])[:2000]
+                        })
+        except json.JSONDecodeError:
+            parsed_history = []
+
+    live_context = fetch_live_shelter_context()
+    system_prompt = (
+        "You are the Post-Disaster AI Advisor for the Bengaluru Emergency Shelter & Resource Locator Admin Command Center.\n"
+        "Assist disaster coordinators with rapid incident assessment, evacuation routing, and resource allocation.\n\n"
+        "LIVE MYSQL SHELTER INVENTORY:\n"
+        f"{live_context}\n\n"
+        "RESPONSE FORMAT RULES:\n"
+        "- Whenever analyzing a disaster photo or incident report, structure your response clearly with these 3 sections:\n"
+        "  1. **Hazard Type & Severity**\n"
+        "  2. **Immediate Admin Action Checklist**\n"
+        "  3. **Shelter & Resource Allocation Advice** (always reference exact shelter names, bed counts, food, and water numbers from the live MySQL inventory above).\n"
+        "- Be concise, actionable, and accurate. Never invent shelter numbers not present in the live inventory."
+    )
+
+    load_dotenv(override=True)
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+
+    openrouter_error: Optional[str] = None
+    gemini_error: Optional[str] = None
+
+    # 1. Primary Provider: OpenRouter Free Tier
+    OPENROUTER_FREE_MODELS = [
+        "recursive/flint-latest:free",
+        "recursive/flint-v1.1:free",
+        "perplexity/pplx-decider-v1.3:free",
+        "nvidia/nemotron-3.5-embed-1b:free",
+    ]
+
+    if openrouter_key:
+        or_messages = [{"role": "system", "content": system_prompt}]
+        for turn in parsed_history:
+            or_messages.append({"role": turn["role"], "content": turn["text"]})
+
+        if image_bytes and image_mime:
+            b64_img = base64.b64encode(image_bytes).decode("utf-8")
+            or_messages.append({
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": user_msg},
+                    {"type": "image_url", "image_url": {"url": f"data:{image_mime};base64,{b64_img}"}},
+                ],
+            })
+        else:
+            or_messages.append({"role": "user", "content": user_msg})
+
+        async with httpx.AsyncClient(timeout=45.0) as http_client:
+            for model_id in OPENROUTER_FREE_MODELS:
+                try:
+                    or_res = await http_client.post(
+                        "https://openrouter.ai/api/v1/chat/completions",
+                        headers={
+                            "Authorization": f"Bearer {openrouter_key}",
+                            "Content-Type": "application/json",
+                            "HTTP-Referer": "http://127.0.0.1:8001",
+                            "X-Title": "Emergency Shelter & Resource Locator",
+                        },
+                        json={
+                            "model": model_id,
+                            "messages": or_messages,
+                            "temperature": 0.3,
+                        },
+                    )
+                    if or_res.status_code == 200:
+                        or_data = or_res.json()
+                        reply_text = (
+                            or_data.get("choices", [{}])[0]
+                            .get("message", {})
+                            .get("content", "")
+                            .strip()
+                        )
+                        if reply_text:
+                            return {"reply": reply_text, "provider": "openrouter", "model": model_id}
+                    openrouter_error = f"HTTP {or_res.status_code}: {or_res.text[:200]}"
+                except Exception as exc:
+                    openrouter_error = str(exc)
+    else:
+        openrouter_error = "OPENROUTER_API_KEY not configured."
+
+    # 2. Automatic Fallback Provider: Google AI Studio (Gemini Free Models)
+    GEMINI_FREE_MODELS = [
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+        "gemma-4",
+        "gemini-embedding-2",
+    ]
+
+    if gemini_key:
+        try:
+            from google import genai
+            from google.genai import types
+
+            client = genai.Client(api_key=gemini_key)
+            contents = []
+            for turn in parsed_history:
+                role = "user" if turn["role"] == "user" else "model"
+                contents.append(types.Content(role=role, parts=[types.Part.from_text(text=turn["text"])]))
+
+            user_parts = [types.Part.from_text(text=user_msg)]
+            if image_bytes and image_mime:
+                user_parts.append(types.Part.from_bytes(data=image_bytes, mime_type=image_mime))
+            contents.append(types.Content(role="user", parts=user_parts))
+
+            for g_model in GEMINI_FREE_MODELS:
+                try:
+                    response = client.models.generate_content(
+                        model=g_model,
+                        contents=contents,
+                        config=types.GenerateContentConfig(
+                            system_instruction=system_prompt,
+                            temperature=0.3,
+                        ),
+                    )
+                    reply_text = (response.text or "").strip()
+                    if reply_text:
+                        return {"reply": reply_text, "provider": "gemini", "model": g_model}
+                except Exception as inner_exc:
+                    gemini_error = str(inner_exc)
+            if not gemini_error:
+                gemini_error = "Empty response from Gemini."
+        except Exception as exc:
+            gemini_error = str(exc)
+    else:
+        gemini_error = "GEMINI_API_KEY not configured."
+
+    raise HTTPException(
+        status_code=502,
+        detail=f"Both AI providers failed. OpenRouter: {openrouter_error} | Gemini: {gemini_error}"
+    )
+
 
 # ----------------- Serve Frontend Static Files -----------------
 frontend_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Frontend"))

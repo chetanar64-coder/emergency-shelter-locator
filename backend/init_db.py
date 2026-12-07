@@ -52,6 +52,8 @@ def init_db():
             cur.execute("ALTER TABLE shelters ADD COLUMN contact_phone VARCHAR(50) DEFAULT '+91 80 2297 5000'")
         if 'description' not in cols:
             cur.execute("ALTER TABLE shelters ADD COLUMN description TEXT")
+        if 'created_at' not in cols:
+            cur.execute("ALTER TABLE shelters ADD COLUMN created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
         if 'updated_at' not in cols:
             cur.execute("ALTER TABLE shelters ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP")
 

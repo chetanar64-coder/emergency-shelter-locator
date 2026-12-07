@@ -4,44 +4,69 @@
 
 const API_BASE = "http://127.0.0.1:8001";
 
+// Register Service Worker for offline PWA support
+if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch((err) => {
+      console.warn("Service Worker registration skipped:", err.message);
+    });
+  });
+}
+
 // 1. Initialize Map Centered on Bengaluru
 const map = L.map("map", {
   center: [12.9750, 77.5920],
   zoom: 12,
+  minZoom: 11,
+  maxZoom: 18,
   zoomControl: true
 });
 
-// Tile Providers
-const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+// Graceful placeholder for missing offline tiles
+const OFFLINE_TILE_FALLBACK =
+  "data:image/svg+xml;charset=UTF-8," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">' +
+      '<rect width="256" height="256" fill="#e2e8f0"/>' +
+      '<path d="M0 0h256v256H0z" fill="none" stroke="#cbd5e1" stroke-width="1"/>' +
+    "</svg>"
+  );
+
+// Primary Offline Local Tiles (downloaded via scripts/download_tiles.py)
+const localTiles = L.tileLayer("./tiles/{z}/{x}/{y}.png", {
+  minZoom: 11,
+  maxZoom: 18,
+  maxNativeZoom: 14,
+  errorTileUrl: OFFLINE_TILE_FALLBACK,
+  attribution: "Offline Bengaluru Map (&copy; OpenStreetMap)"
+});
+
+// Optional Online OSM Layer (used only if user switches or if local tiles are not downloaded while online)
+const osmOnline = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   subdomains: ["a", "b", "c"],
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
 });
 
-const google = L.tileLayer("https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", {
-  maxZoom: 20,
-  subdomains: ["mt0", "mt1", "mt2", "mt3"],
-  attribution: '&copy; Google Maps'
-});
+localTiles.addTo(map);
 
-// Add OSM as default
-osm.addTo(map);
-
-// Fail-safe tile error listener
-let switchedToBackup = false;
-osm.on("tileerror", function () {
-  if (!switchedToBackup) {
-    switchedToBackup = true;
-    console.warn("OSM tile error detected. Falling back to Google Maps tiles.");
-    if (map.hasLayer(osm)) map.removeLayer(osm);
-    google.addTo(map);
+// If local tiles are missing AND user is online, gracefully fall back to online OSM
+let localTileMissingCount = 0;
+let switchedToOnlineFallback = false;
+localTiles.on("tileerror", function () {
+  localTileMissingCount++;
+  if (!switchedToOnlineFallback && navigator.onLine && localTileMissingCount >= 4) {
+    switchedToOnlineFallback = true;
+    console.warn("Local offline tiles not found. Falling back to online OpenStreetMap tiles.");
+    if (map.hasLayer(localTiles)) map.removeLayer(localTiles);
+    osmOnline.addTo(map);
   }
 });
 
 // Top-right layer toggle
 L.control.layers({
-  "OpenStreetMap": osm,
-  "Google Maps": google
+  "Offline Local Map": localTiles,
+  "OpenStreetMap (Online)": osmOnline
 }, null, { position: "topright" }).addTo(map);
 
 // Map Layers
@@ -759,21 +784,148 @@ if (resForm) {
     resBtnSpinner.style.display = "inline-block";
 
     try {
-      const res = await fetch(`${API_BASE}/reservations`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name,
+      const targetShelter = allShelters.find(s => s.id === shelterId);
+      if (targetShelter) {
+        const availWaterNum = parseInt(String(targetShelter.water).replace(/[^0-9]/g, ""), 10) || 0;
+        if (beds > 0 && targetShelter.openBeds < beds) {
+          throw new Error(`Capacity exceeded: Requested ${beds} bed(s), but only ${targetShelter.openBeds} available.`);
+        }
+        if (food > 0 && targetShelter.foodPackets < food) {
+          throw new Error(`Capacity exceeded: Requested ${food} food packets, but only ${targetShelter.foodPackets} available.`);
+        }
+        if (water > 0 && availWaterNum < water) {
+          throw new Error(`Capacity exceeded: Requested ${water}L water, but only ${availWaterNum}L available.`);
+        }
+      }
+
+      const payload = {
+        name: name,
+        phone: phone,
+        shelter_id: shelterId,
+        beds_requested: beds,
+        food_pkts_requested: food,
+        water_liters_requested: water
+      };
+
+      const result = window.OfflineSync
+        ? await window.OfflineSync.mutateJson(
+            `${API_BASE}/reservations`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload)
+            },
+            `Reservation at shelter #${shelterId}`
+          )
+        : await (async () => {
+            const res = await fetch(`${API_BASE}/reservations`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            return { queued: false, ok: res.ok, data };
+          })();
+
+      if (result.queued) {
+        const offlineOtp = String(Math.floor(100000 + Math.random() * 900000));
+        const offlineId = `OFF-${Date.now().toString().slice(-5)}`;
+
+        // Decrement local shelter capacity immediately so map pins & UI update offline
+        if (targetShelter) {
+          targetShelter.openBeds = Math.max(0, targetShelter.openBeds - beds);
+          targetShelter.foodPackets = Math.max(0, targetShelter.foodPackets - food);
+          const curWater = parseInt(String(targetShelter.water).replace(/[^0-9]/g, ""), 10) || 0;
+          targetShelter.water = `${Math.max(0, curWater - water)} L`;
+        }
+
+        // Persist updated shelters into IndexedDB cache so reloads while offline keep updated counts
+        if (window.OfflineSync) {
+          const cachedShelters = await window.OfflineSync.getCachedResponse(`${API_BASE}/shelters/all`);
+          if (cachedShelters && Array.isArray(cachedShelters.data)) {
+            const updatedRaw = cachedShelters.data.map(raw => {
+              if (raw.id === shelterId) {
+                return {
+                  ...raw,
+                  available_beds: Math.max(0, Number(raw.available_beds ?? 0) - beds),
+                  avail_beds: Math.max(0, Number(raw.available_beds ?? 0) - beds),
+                  food_pkts: Math.max(0, Number(raw.food_pkts ?? 0) - food),
+                  water_liters: Math.max(0, Number(raw.water_liters ?? 0) - water)
+                };
+              }
+              return raw;
+            });
+            await window.OfflineSync.setCachedResponse(`${API_BASE}/shelters/all`, updatedRaw);
+          }
+
+          // Also keep admin/shelters and admin/stats caches in sync if present
+          const cachedAdminShelters = await window.OfflineSync.getCachedResponse(`${API_BASE}/admin/shelters`);
+          if (cachedAdminShelters && Array.isArray(cachedAdminShelters.data)) {
+            const updatedAdminRaw = cachedAdminShelters.data.map(raw => {
+              if (raw.id === shelterId) {
+                return {
+                  ...raw,
+                  available_beds: Math.max(0, Number(raw.available_beds ?? 0) - beds),
+                  avail_beds: Math.max(0, Number(raw.available_beds ?? 0) - beds),
+                  food_pkts: Math.max(0, Number(raw.food_pkts ?? 0) - food),
+                  water_liters: Math.max(0, Number(raw.water_liters ?? 0) - water)
+                };
+              }
+              return raw;
+            });
+            await window.OfflineSync.setCachedResponse(`${API_BASE}/admin/shelters`, updatedAdminRaw);
+          }
+
+          const cachedAdminStats = await window.OfflineSync.getCachedResponse(`${API_BASE}/admin/stats`);
+          if (cachedAdminStats && cachedAdminStats.data) {
+            const st = { ...cachedAdminStats.data };
+            st.total_available_beds = Math.max(0, Number(st.total_available_beds ?? 0) - beds);
+            st.total_reservations = Number(st.total_reservations ?? 0) + 1;
+            await window.OfflineSync.setCachedResponse(`${API_BASE}/admin/stats`, st);
+          }
+
+          await window.OfflineSync.saveOfflineBooking({
+            id: offlineId,
+            confirmation_id: offlineId,
+            shelter_id: shelterId,
+            shelter_name: targetShelter ? targetShelter.name : `Shelter #${shelterId}`,
+            citizen_name: name,
+            user_phone: phone,
+            phone: phone,
+            beds_requested: beds,
+            food_pkts_requested: food,
+            water_liters_requested: water,
+            otp_code: offlineOtp,
+            reservation_status: "PENDING_SYNC (OFFLINE)"
+          });
+        }
+
+        const offlineBookingData = {
+          booking_id: offlineId,
+          confirmation_id: offlineId,
+          otp_code: offlineOtp,
+          citizen_name: name,
           phone: phone,
-          shelter_id: shelterId,
           beds_requested: beds,
           food_pkts_requested: food,
-          water_liters_requested: water
-        })
-      });
+          water_liters_requested: water,
+          reservation_status: "PENDING_SYNC (OFFLINE)"
+        };
 
-      const data = await res.json();
-      if (!res.ok) {
+        lastConfirmedBooking = {
+          ...offlineBookingData,
+          shelterId: shelterId
+        };
+
+        closeReservationModal();
+        showOtpConfirmation(offlineBookingData, shelterId);
+        renderPins();
+        if (userLocation) updateShelterRecommendations();
+        return;
+      }
+
+      const data = result.data || {};
+      if (!result.ok) {
         throw new Error(data.detail || "Unable to complete reservation. Capacity may have just updated.");
       }
 
@@ -864,9 +1016,23 @@ if (lookupForm) {
         ? `${API_BASE}/reservations/lookup?otp=${encodeURIComponent(query)}`
         : `${API_BASE}/reservations/lookup?phone=${encodeURIComponent(query)}`;
 
-      const res = await fetch(url);
-      if (!res.ok) throw new Error("Search failed");
-      const list = await res.json();
+      let list = [];
+      try {
+        const res = await fetch(url);
+        if (res.ok) {
+          list = await res.json();
+        }
+      } catch (_netErr) {
+        // Offline — will fall back to locally saved offline bookings below
+      }
+
+      if (window.OfflineSync) {
+        const offlineBookings = await window.OfflineSync.getOfflineBookings();
+        const matchingOffline = offlineBookings.filter(b =>
+          isOtp ? String(b.otp_code) === query : String(b.phone || b.user_phone || "").includes(query)
+        );
+        list = [...matchingOffline, ...list];
+      }
 
       if (!list || list.length === 0) {
         lookupResults.innerHTML = `<div style="color: #dc2626; font-size: 13px; padding: 8px;">No active reservation found for "${query}".</div>`;
@@ -974,17 +1140,24 @@ if (filterFoodWaterEl) filterFoodWaterEl.addEventListener("change", renderPins);
 async function fetchLiveShelters() {
   const badgeEl = document.getElementById("api-badge");
   try {
-    const res = await fetch(`${API_BASE}/shelters/all`);
-    if (!res.ok) throw new Error("HTTP error " + res.status);
-    const data = await res.json();
+    const result = window.OfflineSync
+      ? await window.OfflineSync.fetchJson(`${API_BASE}/shelters/all`)
+      : { data: await (await fetch(`${API_BASE}/shelters/all`)).json(), fromCache: false };
+
+    const data = result.data;
     const rawList = Array.isArray(data) ? data : (data.shelters || data.data || []);
 
     if (rawList.length > 0) {
       allShelters = rawList.map((item, idx) => normalizeShelter(item, idx));
-      if (badgeEl) badgeEl.textContent = `Live MySQL: ${allShelters.length} Shelters`;
+      if (badgeEl) {
+        badgeEl.textContent = result.fromCache
+          ? `Cached Offline: ${allShelters.length} Shelters`
+          : `Live MySQL: ${allShelters.length} Shelters`;
+      }
     }
   } catch (err) {
     console.warn("Backend API offline or unreachable. Displaying fallback Bengaluru shelters:", err.message);
+    allShelters = [...defaultShelters];
     if (badgeEl) badgeEl.textContent = `Offline Mode: 8 Shelters`;
   }
   renderPins();
@@ -992,6 +1165,13 @@ async function fetchLiveShelters() {
     updateShelterRecommendations();
   }
 }
+
+window.addEventListener("offline-sync-complete", (event) => {
+  const synced = event.detail?.syncedCount || 0;
+  if (synced > 0) {
+    fetchLiveShelters();
+  }
+});
 
 // Load on start
 if (document.readyState === "loading") {
