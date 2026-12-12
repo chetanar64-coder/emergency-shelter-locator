@@ -28,7 +28,7 @@
             type="text"
             id="username_or_email"
             name="username_or_email"
-            placeholder="e.g. admin or admin@shelter.org"
+            placeholder="Enter admin username or email"
             required
             autocomplete="username"
             autofocus
@@ -61,14 +61,6 @@
       </form>
 
       <div class="login-footer">
-        <div class="demo-credentials-box">
-          <div class="demo-title">🔑 Default Administrator Credentials</div>
-          <div class="demo-details">
-            <span>Username: <strong>admin</strong></span> &bull; 
-            <span>Password: <strong>Admin@Shelter2026</strong></span>
-          </div>
-        </div>
-
         <div class="back-link-wrapper">
           <a href="index.html" class="back-link">&larr; Return to Public Shelter Locator</a>
         </div>
@@ -76,8 +68,9 @@
     </div>
   </div>
 
+  <script src="config.js"></script>
   <script>
-    const API_BASE = "http://127.0.0.1:8001";
+    const API_BASE = window.API_BASE_URL;
 
     // If already logged in with valid token, redirect to dashboard
     const existingToken = localStorage.getItem("admin_token");

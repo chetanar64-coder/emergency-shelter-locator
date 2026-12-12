@@ -2,7 +2,7 @@
    Emergency Shelter & Resource Locator — Bengaluru (Full Stack v2.0)
    ========================================================= */
 
-const API_BASE = "http://127.0.0.1:8001";
+const API_BASE = window.API_BASE_URL;
 
 // Register Service Worker for offline PWA support
 if ("serviceWorker" in navigator && window.location.protocol !== "file:") {

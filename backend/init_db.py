@@ -126,19 +126,23 @@ def init_db():
         )
         """)
 
-        # Seed default administrator if not present
-        cur.execute("SELECT COUNT(*) FROM admins WHERE username = 'admin'")
-        if cur.fetchone()[0] == 0:
-            default_pw = "Admin@Shelter2026"
-            pw_hash = bcrypt.hashpw(default_pw.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-            cur.execute(
-                """
-                INSERT INTO admins (username, email, password_hash, full_name)
-                VALUES (%s, %s, %s, %s)
-                """,
-                ('admin', 'admin@shelter.org', pw_hash, 'Emergency Relief Coordinator')
-            )
-            print("[Init DB] Seeded default administrator: admin / Admin@Shelter2026")
+        # Seed default administrators if not present
+        default_admins = [
+            ('admin', 'admin@shelter.org', 'Admin@Shelter2026', 'Emergency Relief Coordinator'),
+            ('admin2', 'admin2@shelter.org', 'admin@skit', 'Emergency Relief Coordinator 2'),
+        ]
+        for username, email, raw_pw, full_name in default_admins:
+            cur.execute("SELECT COUNT(*) FROM admins WHERE username = %s", (username,))
+            if cur.fetchone()[0] == 0:
+                pw_hash = bcrypt.hashpw(raw_pw.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+                cur.execute(
+                    """
+                    INSERT INTO admins (username, email, password_hash, full_name)
+                    VALUES (%s, %s, %s, %s)
+                    """,
+                    (username, email, pw_hash, full_name)
+                )
+                print(f"[Init DB] Seeded administrator: {username}")
 
         # Seed shelters if empty
         cur.execute("SELECT COUNT(*) FROM shelters")

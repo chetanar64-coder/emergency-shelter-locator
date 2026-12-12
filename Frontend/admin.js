@@ -2,7 +2,7 @@
    Emergency Shelter Locator — Admin Dashboard JavaScript Logic
    ========================================================= */
 
-const API_BASE = "http://127.0.0.1:8001";
+const API_BASE = window.API_BASE_URL;
 
 let adminToken = localStorage.getItem("admin_token");
 let allShelters = [];
@@ -170,7 +170,7 @@ async function fetchShelters() {
     sheltersTableBody.innerHTML = `
       <tr>
         <td colspan="7" style="text-align: center; padding: 24px; color: #dc2626;">
-          Error connecting to backend API. Please make sure FastAPI backend is running on port 8001.
+          Error connecting to backend API (${API_BASE}). Please make sure the FastAPI backend is running.
         </td>
       </tr>
     `;

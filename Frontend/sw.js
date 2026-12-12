@@ -3,7 +3,7 @@
    Cache-First for static assets & local map tiles
    ========================================================= */
 
-const STATIC_CACHE = "shelter-static-v6";
+const STATIC_CACHE = "shelter-static-v9";
 const TILE_CACHE = "shelter-tiles-v1";
 
 const PRECACHE_ASSETS = [
@@ -13,6 +13,7 @@ const PRECACHE_ASSETS = [
   "./admin-login.html",
   "./style.css",
   "./admin.css",
+  "./config.js",
   "./script.js",
   "./admin.js",
   "./offline-sync.js",
