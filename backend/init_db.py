@@ -130,6 +130,7 @@ def init_db():
         default_admins = [
             ('admin', 'admin@shelter.org', 'Admin@Shelter2026', 'Emergency Relief Coordinator'),
             ('admin2', 'admin2@shelter.org', 'admin@skit', 'Emergency Relief Coordinator 2'),
+            ('chetan', 'chetan@shelter.org', 'chetan@skit', 'Emergency Relief Coordinator 2'),
         ]
         for username, email, raw_pw, full_name in default_admins:
             cur.execute("SELECT COUNT(*) FROM admins WHERE username = %s", (username,))
