@@ -798,6 +798,10 @@ if (resForm) {
         }
       }
 
+      const clientId = `pass-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const bookingType = beds > 0 ? "Bed Booking" : "Resource Request";
+      const shelterName = targetShelter ? targetShelter.name : `Shelter #${shelterId}`;
+
       const payload = {
         name: name,
         phone: phone,
@@ -815,7 +819,8 @@ if (resForm) {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(payload)
             },
-            `Reservation at shelter #${shelterId}`
+            `Reservation at shelter #${shelterId}`,
+            clientId
           )
         : await (async () => {
             const res = await fetch(`${API_BASE}/reservations`, {
@@ -888,7 +893,7 @@ if (resForm) {
             id: offlineId,
             confirmation_id: offlineId,
             shelter_id: shelterId,
-            shelter_name: targetShelter ? targetShelter.name : `Shelter #${shelterId}`,
+            shelter_name: shelterName,
             citizen_name: name,
             user_phone: phone,
             phone: phone,
@@ -897,6 +902,22 @@ if (resForm) {
             water_liters_requested: water,
             otp_code: offlineOtp,
             reservation_status: "PENDING_SYNC (OFFLINE)"
+          });
+
+          window.OfflineSync.saveMyBooking({
+            client_id: clientId,
+            type: bookingType,
+            shelter_id: shelterId,
+            shelter_name: shelterName,
+            citizen_name: name,
+            user_phone: phone,
+            beds_requested: beds,
+            food_pkts_requested: food,
+            water_liters_requested: water,
+            otp_code: "Pending Sync",
+            confirmation_id: null,
+            sync_status: "QUEUED_OFFLINE",
+            created_at: new Date().toISOString()
           });
         }
 
@@ -927,6 +948,24 @@ if (resForm) {
       const data = result.data || {};
       if (!result.ok) {
         throw new Error(data.detail || "Unable to complete reservation. Capacity may have just updated.");
+      }
+
+      if (window.OfflineSync) {
+        window.OfflineSync.saveMyBooking({
+          client_id: clientId,
+          type: bookingType,
+          shelter_id: shelterId,
+          shelter_name: shelterName,
+          citizen_name: name,
+          user_phone: phone,
+          beds_requested: beds,
+          food_pkts_requested: food,
+          water_liters_requested: water,
+          otp_code: data.otp_code || "—",
+          confirmation_id: data.confirmation_id || data.booking_id || null,
+          sync_status: "SYNCED",
+          created_at: new Date().toISOString()
+        });
       }
 
       lastConfirmedBooking = {
@@ -1166,8 +1205,171 @@ async function fetchLiveShelters() {
   }
 }
 
+// ----------------- My Bookings (Emergency Pass) Modal -----------------
+
+const btnMyBookings = document.getElementById("btn-my-bookings");
+const myBookingsBadge = document.getElementById("my-bookings-badge");
+const myBookingsModal = document.getElementById("my-bookings-modal");
+const closeMyBookingsModalBtn = document.getElementById("close-my-bookings-modal");
+const btnClearBookings = document.getElementById("btn-clear-bookings");
+const myBookingsListEl = document.getElementById("my-bookings-list");
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function updateMyBookingsBadge() {
+  if (!myBookingsBadge || !window.OfflineSync) return;
+  const bookings = window.OfflineSync.getMyBookings();
+  const total = bookings.length;
+  const queuedCount = bookings.filter(b => b.sync_status === "QUEUED_OFFLINE").length;
+
+  if (total === 0) {
+    myBookingsBadge.style.display = "none";
+  } else {
+    myBookingsBadge.style.display = "inline-flex";
+    myBookingsBadge.textContent = String(total);
+    myBookingsBadge.classList.toggle("has-queued", queuedCount > 0);
+  }
+}
+
+window.locateShelterOnMap = function(shelterId) {
+  if (myBookingsModal) {
+    myBookingsModal.classList.add("modal-hidden");
+  }
+  const shelter = allShelters.find(s => s.id === Number(shelterId));
+  if (!shelter || isNaN(shelter.lat) || isNaN(shelter.lng)) return;
+
+  map.flyTo([shelter.lat, shelter.lng], 15, { duration: 0.7 });
+  shelterMarkerLayer.eachLayer((layer) => {
+    if (layer.getLatLng) {
+      const ll = layer.getLatLng();
+      if (Math.abs(ll.lat - shelter.lat) < 0.0002 && Math.abs(ll.lng - shelter.lng) < 0.0002) {
+        layer.openPopup();
+      }
+    }
+  });
+};
+
+function renderMyBookingsModal() {
+  if (!myBookingsListEl || !window.OfflineSync) return;
+  const bookings = window.OfflineSync.getMyBookings();
+
+  if (bookings.length === 0) {
+    myBookingsListEl.innerHTML = `
+      <div class="my-bookings-empty">
+        <div style="font-size: 32px; margin-bottom: 8px;">🎫</div>
+        <strong>No Emergency Passes Saved Yet</strong>
+        <p style="margin-top: 6px;">
+          Click any open shelter pin on the map to reserve a bed or emergency supplies.
+          Your confirmation OTP and offline queue status will appear right here — even without internet.
+        </p>
+      </div>
+    `;
+    return;
+  }
+
+  myBookingsListEl.innerHTML = bookings.map((b) => {
+    const isQueued = b.sync_status === "QUEUED_OFFLINE";
+    const isFailed = b.sync_status === "SYNC_FAILED";
+    const cardClass = isQueued ? "is-queued" : (isFailed ? "is-failed" : "is-synced");
+    const pillClass = isQueued ? "queued" : (isFailed ? "failed" : "synced");
+    const pillLabel = isQueued
+      ? "Queued Offline (Will auto-sync)"
+      : (isFailed ? "Sync Failed" : "Confirmed / Synced");
+
+    const timeText = b.created_at
+      ? new Date(b.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
+      : "";
+
+    const otpSection = b.sync_status === "SYNCED"
+      ? `
+        <div class="booking-otp-display">
+          <div class="booking-otp-caption">Admission OTP &bull; Show at Shelter Gate</div>
+          <div class="booking-otp-digits">${escapeHtml(b.otp_code)}</div>
+          ${b.confirmation_id ? `<div style="font-size: 11px; color: #475569; margin-top: 2px;">ID: #${escapeHtml(b.confirmation_id)}</div>` : ""}
+        </div>
+      `
+      : (isFailed
+          ? `<div class="booking-otp-pending" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b;">⚠️ ${escapeHtml(b.sync_error || "Capacity unavailable when reconnected.")}</div>`
+          : `<div class="booking-otp-pending">⏳ OTP Status: Pending Sync &mdash; Will auto-confirm when internet returns</div>`
+        );
+
+    return `
+      <div class="booking-pass-card ${cardClass}">
+        <div class="booking-pass-top">
+          <div>
+            <div class="booking-shelter-title">${escapeHtml(b.shelter_name)}</div>
+            <div class="booking-type-sub">${escapeHtml(b.type || "Bed Booking")}</div>
+          </div>
+          <span class="booking-status-pill ${pillClass}">${pillLabel}</span>
+        </div>
+
+        ${otpSection}
+
+        <div class="booking-pass-meta">
+          <div>👤 <strong>${escapeHtml(b.citizen_name)}</strong> &bull; 📞 ${escapeHtml(b.user_phone)}</div>
+          <div>🛏️ ${Number(b.beds_requested || 0)} Bed(s) &bull; 🍱 ${Number(b.food_pkts_requested || 0)} Food Pkts &bull; 💧 ${Number(b.water_liters_requested || 0)}L Water</div>
+        </div>
+
+        <div class="booking-pass-footer">
+          <span class="booking-timestamp">🕒 ${escapeHtml(timeText)}</span>
+          <button type="button" class="btn-locate-shelter" onclick="locateShelterOnMap(${Number(b.shelter_id)})">
+            📍 Locate on Map
+          </button>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+if (btnMyBookings) {
+  btnMyBookings.addEventListener("click", () => {
+    renderMyBookingsModal();
+    myBookingsModal.classList.remove("modal-hidden");
+  });
+}
+
+if (closeMyBookingsModalBtn) {
+  closeMyBookingsModalBtn.addEventListener("click", () => {
+    myBookingsModal.classList.add("modal-hidden");
+  });
+}
+
+if (btnClearBookings) {
+  btnClearBookings.addEventListener("click", () => {
+    if (!window.OfflineSync) return;
+    const current = window.OfflineSync.getMyBookings();
+    if (current.length === 0) return;
+    const hasQueued = current.some(b => b.sync_status === "QUEUED_OFFLINE");
+    const msg = hasQueued
+      ? "Some bookings are still queued offline. Clear all saved booking cards from this device?"
+      : "Clear your saved booking history from this device?";
+    if (confirm(msg)) {
+      window.OfflineSync.clearMyBookings();
+      renderMyBookingsModal();
+      updateMyBookingsBadge();
+    }
+  });
+}
+
+window.addEventListener("my-bookings-updated", () => {
+  updateMyBookingsBadge();
+  if (myBookingsModal && !myBookingsModal.classList.contains("modal-hidden")) {
+    renderMyBookingsModal();
+  }
+});
+
 window.addEventListener("offline-sync-complete", (event) => {
   const synced = event.detail?.syncedCount || 0;
+  updateMyBookingsBadge();
+  if (myBookingsModal && !myBookingsModal.classList.contains("modal-hidden")) {
+    renderMyBookingsModal();
+  }
   if (synced > 0) {
     fetchLiveShelters();
   }
@@ -1175,7 +1377,11 @@ window.addEventListener("offline-sync-complete", (event) => {
 
 // Load on start
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", fetchLiveShelters);
+  document.addEventListener("DOMContentLoaded", () => {
+    updateMyBookingsBadge();
+    fetchLiveShelters();
+  });
 } else {
+  updateMyBookingsBadge();
   fetchLiveShelters();
 }

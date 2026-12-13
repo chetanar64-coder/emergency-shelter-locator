@@ -126,6 +126,45 @@ body {
   background-color: #d97706;
 }
 
+.header-bookings-btn {
+  background-color: #0284c7;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 5px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color 0.15s;
+}
+
+.header-bookings-btn:hover {
+  background-color: #0369a1;
+}
+
+.bookings-count-badge {
+  background-color: #ffffff;
+  color: #0b457f;
+  font-size: 11px;
+  font-weight: 800;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.bookings-count-badge.has-queued {
+  background-color: #fef3c7;
+  color: #b45309;
+}
+
 .admin-portal-link {
   background-color: rgba(255, 255, 255, 0.18);
   color: #ffffff;
@@ -1219,8 +1258,211 @@ body {
   to { transform: rotate(360deg); }
 }
 
+/* My Bookings (Emergency Pass) Modal */
+.my-bookings-modal-card {
+  max-width: 540px;
+}
+
+.my-bookings-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-clear-bookings {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.btn-clear-bookings:hover {
+  background-color: rgba(220, 38, 38, 0.85);
+  border-color: #fecaca;
+}
+
+.my-bookings-body {
+  padding: 16px 18px;
+  max-height: 70vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background-color: #f8fafc;
+}
+
+.booking-pass-card {
+  background-color: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 14px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.booking-pass-card.is-synced {
+  border-left: 5px solid #16a34a;
+}
+
+.booking-pass-card.is-queued {
+  border-left: 5px solid #f59e0b;
+}
+
+.booking-pass-card.is-failed {
+  border-left: 5px solid #dc2626;
+}
+
+.booking-pass-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.booking-shelter-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.booking-type-sub {
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+  margin-top: 2px;
+}
+
+.booking-status-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.booking-status-pill.synced {
+  background-color: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.booking-status-pill.queued {
+  background-color: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.booking-status-pill.failed {
+  background-color: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+.booking-otp-display {
+  background-color: #eff6ff;
+  border: 1.5px dashed #3b82f6;
+  border-radius: 8px;
+  padding: 10px 12px;
+  text-align: center;
+}
+
+.booking-otp-caption {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #1d4ed8;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.booking-otp-digits {
+  font-size: 28px;
+  font-weight: 900;
+  color: #1e3a8a;
+  font-family: monospace;
+  letter-spacing: 5px;
+  margin-top: 2px;
+}
+
+.booking-otp-pending {
+  background-color: #fffbeb;
+  border: 1px dashed #f59e0b;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #92400e;
+  text-align: center;
+}
+
+.booking-pass-meta {
+  font-size: 12.5px;
+  color: #334155;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.booking-pass-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.booking-timestamp {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.btn-locate-shelter {
+  background-color: #0b457f;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.btn-locate-shelter:hover {
+  background-color: #093766;
+}
+
+.my-bookings-empty {
+  text-align: center;
+  padding: 28px 16px;
+  color: #475569;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
 /* Mobile Responsive */
 @media (max-width: 768px) {
+  .app-header {
+    height: auto;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .header-right-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   .main-layout {
     flex-direction: column-reverse;
   }

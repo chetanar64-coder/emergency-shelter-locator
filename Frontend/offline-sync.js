@@ -81,6 +81,7 @@
       headers: item.headers || { "Content-Type": "application/json" },
       body: item.body || null,
       label: item.label || "Offline action",
+      clientId: item.clientId || null,
       createdAt: Date.now()
     };
 
@@ -174,13 +175,13 @@
    * - Sends immediately when online.
    * - If navigator.onLine is false or network fails, stores payload in syncQueue.
    */
-  async function mutateJson(url, options = {}, metaLabel = "Pending update") {
+  async function mutateJson(url, options = {}, metaLabel = "Pending update", clientId = null) {
     const method = (options.method || "POST").toUpperCase();
     const headers = options.headers || { "Content-Type": "application/json" };
     const body = options.body || null;
 
     if (!navigator.onLine) {
-      const queueSize = await enqueueRequest({ url, method, headers, body, label: metaLabel });
+      const queueSize = await enqueueRequest({ url, method, headers, body, label: metaLabel, clientId });
       return { queued: true, offline: true, ok: false, queueSize };
     }
 
@@ -192,7 +193,7 @@
       } catch (_) {}
       return { queued: false, offline: false, ok: res.ok, status: res.status, data };
     } catch (_networkErr) {
-      const queueSize = await enqueueRequest({ url, method, headers, body, label: metaLabel });
+      const queueSize = await enqueueRequest({ url, method, headers, body, label: metaLabel, clientId });
       return { queued: true, offline: true, ok: false, queueSize };
     }
   }
@@ -244,8 +245,22 @@
           });
           // Remove from queue if accepted or if server rejected with a non-retryable 4xx
           if (res.ok || (res.status >= 400 && res.status < 500)) {
+            let resData = null;
+            try {
+              resData = await res.json();
+            } catch (_) {}
             await removeQueuedRequest(item.id);
-            if (res.ok) syncedCount++;
+            if (res.ok) {
+              syncedCount++;
+              if (item.clientId) {
+                markMyBookingSynced(item.clientId, resData || {});
+              }
+            } else if (item.clientId) {
+              markMyBookingFailed(
+                item.clientId,
+                (resData && resData.detail) || `Rejected (HTTP ${res.status})`
+              );
+            }
           }
         } catch (_err) {
           // Stop replaying if network drops again
@@ -321,6 +336,73 @@
     initStatusBadge();
   }
 
+  const MY_BOOKINGS_KEY = "my_shelter_bookings";
+
+  function getMyBookings() {
+    try {
+      const raw = localStorage.getItem(MY_BOOKINGS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function setMyBookings(list) {
+    try {
+      localStorage.setItem(MY_BOOKINGS_KEY, JSON.stringify(list));
+    } catch (_) {}
+    global.dispatchEvent(new CustomEvent("my-bookings-updated"));
+  }
+
+  function saveMyBooking(entry) {
+    const list = getMyBookings();
+    list.unshift(entry);
+    setMyBookings(list);
+  }
+
+  function markMyBookingSynced(clientId, serverData) {
+    if (!clientId) return;
+    const list = getMyBookings();
+    let changed = false;
+    const updated = list.map((b) => {
+      if (b.client_id === clientId) {
+        changed = true;
+        return {
+          ...b,
+          sync_status: "SYNCED",
+          otp_code: (serverData && serverData.otp_code) || b.otp_code,
+          confirmation_id: (serverData && (serverData.confirmation_id || serverData.booking_id)) || b.confirmation_id || null,
+          synced_at: new Date().toISOString()
+        };
+      }
+      return b;
+    });
+    if (changed) setMyBookings(updated);
+  }
+
+  function markMyBookingFailed(clientId, errorMsg) {
+    if (!clientId) return;
+    const list = getMyBookings();
+    let changed = false;
+    const updated = list.map((b) => {
+      if (b.client_id === clientId) {
+        changed = true;
+        return {
+          ...b,
+          sync_status: "SYNC_FAILED",
+          sync_error: errorMsg || "Sync failed"
+        };
+      }
+      return b;
+    });
+    if (changed) setMyBookings(updated);
+  }
+
+  function clearMyBookings() {
+    setMyBookings([]);
+  }
+
   async function saveOfflineBooking(booking) {
     const existing = await getOfflineBookings();
     existing.unshift(booking);
@@ -346,6 +428,10 @@
     setCachedResponse,
     saveOfflineBooking,
     getOfflineBookings,
-    clearOfflineBookings
+    clearOfflineBookings,
+    getMyBookings,
+    saveMyBooking,
+    markMyBookingSynced,
+    clearMyBookings
   };
 })(window);

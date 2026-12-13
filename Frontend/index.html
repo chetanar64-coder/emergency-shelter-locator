@@ -26,8 +26,11 @@
     <div class="header-right-actions">
       <div id="network-status-badge" class="network-status-badge online">Online</div>
       <div id="api-badge" class="api-badge">Connecting API...</div>
-      <button id="btn-open-lookup" class="header-otp-btn" title="View your reservation or verify OTP">
-        📋 My Booking / OTP
+      <button id="btn-my-bookings" class="header-bookings-btn" title="View your saved emergency bookings and offline queue">
+        🎫 My Bookings <span id="my-bookings-badge" class="bookings-count-badge" style="display: none;">0</span>
+      </button>
+      <button id="btn-open-lookup" class="header-otp-btn" title="Search reservation by phone or OTP">
+        📋 Lookup OTP
       </button>
       <a href="admin-login.html" class="admin-portal-link" title="Administrator Login & Management">
         🛡️ Admin Portal
@@ -287,6 +290,26 @@
 
         <div id="lookup-results" style="max-height: 240px; overflow-y: auto;"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== My Bookings (Emergency Pass) Modal ==================== -->
+  <div id="my-bookings-modal" class="modal-overlay modal-hidden">
+    <div class="modal-card my-bookings-modal-card">
+      <div class="modal-head">
+        <div class="modal-head-title">
+          <span style="font-size: 20px;">🎫</span>
+          <h3>My Bookings &amp; Offline Queue</h3>
+        </div>
+        <div class="my-bookings-head-actions">
+          <button type="button" id="btn-clear-bookings" class="btn-clear-bookings" title="Clear saved booking history">
+            🗑️ Clear History
+          </button>
+          <button type="button" id="close-my-bookings-modal" class="modal-x-btn">&times;</button>
+        </div>
+      </div>
+
+      <div id="my-bookings-list" class="my-bookings-body"></div>
     </div>
   </div>
 
